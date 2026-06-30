@@ -7,24 +7,14 @@ vim.pack.add({
     { src = "https://github.com/neovim/nvim-lspconfig" },
 })
 
--- vim.api.nvim_create_autocmd({ "PackChangedPre", "PackChanged" }, {
---     callback = function(ev)
---         local data = ev.dat, version = vim.version.range('^1')a
---         local plugin_name = data.spec.name
---         print(string.format('event fired: %s', vim.inspect(ev)))
---         print(string.format('Plugin: %s', vim.inspect(plugin_name)))
---     end
--- })
-
 vim.api.nvim_create_autocmd('PackChanged', {
     callback = function(ev)
-        if ev.data.spec.name == 'LuaSnip' then
+        if ev.data.spec.name == 'luasnip' then
             vim.system({ 'make', 'install_jsregexp' }, { cwd = ev.data.path })
         end
     end
 })
 
-require('friendly-snippets').setup()
 require('luasnip').setup()
 require("luasnip.loaders.from_vscode").lazy_load()
 

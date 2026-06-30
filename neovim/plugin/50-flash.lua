@@ -1,27 +1,25 @@
--- Disabling this plugin for now, it gives me lots of issues when searching
--- return {
---     "folke/flash.nvim",
---     event = "VeryLazy",
---     ---@type Flash.Config
---     opts = {
---         modes = {
---             search = {
---                 enabled = true
---             },
---             char = {
---                 -- TODO: this feature seems broken for 'f' motions
---                 -- https://github.com/folke/flash.nvim/issues/442
---                 enabled = false,
---                 jump_labels = true,
---                 label = { exclude = "hjkliardcsxyft" },
---             }
---         }
+-- Disabling this plugin for now, it gives me lots of issues when searching.
+-- Migrated to vim.pack form (commented out) -- to re-enable, uncomment below.
+-- vim.pack.add({
+--     { src = "https://github.com/folke/flash.nvim", name = "flash" },
+-- })
+--
+-- require("flash").setup({
+--     modes = {
+--         search = {
+--             enabled = true,
+--         },
+--         char = {
+--             -- TODO: this feature seems broken for 'f' motions
+--             -- https://github.com/folke/flash.nvim/issues/442
+--             enabled = false,
+--             jump_labels = true,
+--             label = { exclude = "hjkliardcsxyft" },
+--         },
 --     },
---     -- stylua: ignore
---     keys = {
---         { "<leader>zz", mode = { "n", "x", "o" }, function() require("flash").jump() end,              desc = "Flash" },
---         { "<leader>zx", mode = { "n", "x", "o" }, function() require("flash").treesitter() end,        desc = "Flash Treesitter" },
---         { "r",          mode = "o",               function() require("flash").remote() end,            desc = "Remote Flash" },
---         { "R",          mode = { "o", "x" },      function() require("flash").treesitter_search() end, desc = "Treesitter Search" },
---     },
--- }
+-- })
+--
+-- vim.keymap.set({ "n", "x", "o" }, "<leader>zz", function() require("flash").jump() end, { desc = "Flash" })
+-- vim.keymap.set({ "n", "x", "o" }, "<leader>zx", function() require("flash").treesitter() end, { desc = "Flash Treesitter" })
+-- vim.keymap.set("o", "r", function() require("flash").remote() end, { desc = "Remote Flash" })
+-- vim.keymap.set({ "o", "x" }, "R", function() require("flash").treesitter_search() end, { desc = "Treesitter Search" })

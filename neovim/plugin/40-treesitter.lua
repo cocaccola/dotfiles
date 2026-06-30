@@ -1,85 +1,25 @@
 vim.pack.add({
-    { src = 'https://github.com/nvim-treesitter/nvim-treesitter' },
-    { src = 'https://github.com/nvim-treesitter/nvim-treesitter-textobjects' },
-    { src = 'https://github.com/nvim-treesitter/nvim-treesitter-context' },
+    { src = "https://github.com/romus204/tree-sitter-manager.nvim" },
+    { src = "https://github.com/nvim-treesitter/nvim-treesitter-textobjects", version = 'main' },
+    { src = "https://github.com/nvim-treesitter/nvim-treesitter-context" },
 })
 
-local ts = require("nvim-treesitter")
-ts.setup()
-
-local ensure_installed = {
-    "c",
-    "lua",
-    "vim",
-    "vimdoc",
-    "query",
-    "javascript",
-    "typescript",
-    "awk",
-    "bash",
-    "comment",
-    "diff",
-    "go",
-    "hcl",
-    "json",
-    "proto",
-    "dockerfile",
-    "yaml",
-    "python",
-    "ocaml",
-    "markdown",
-}
-
-local ignore = {
-    "oil",
-    "oil_preview",
-    "mason_backdrop",
-    "mason",
-    "TelescopePrompt",
-    "TelescopeResults",
-    "blink-cmp-menu",
-    "blink-cmp-documentation",
-    "lazy_backdrop",
-    "lazy",
-    "qf",
-    "man",
-    "checkhealth",
-    "sh",
-}
-
-local installed = ts.get_installed()
-local newly_installed = {}
-local to_install = vim.iter(ensure_installed):filter(
-    function(parser)
-        if vim.tbl_contains(installed, parser) then
-            return false
-        end
-        table.insert(newly_installed, parser)
-        return true
-    end
-):totable()
-
-ts.install(to_install)
-vim.list_extend(installed, newly_installed)
-vim.list_extend(installed, ignore)
-
-vim.api.nvim_create_autocmd('FileType', {
-    pattern = { '*' },
-    callback = function(ctx)
-        if not vim.tbl_contains(installed, ctx.match) then
-            ts.install(ctx.match)
-        end
-
-        local highlights = pcall(vim.treesitter.start)
-
-        local disable_indent = {
-            'ocaml',
-        }
-        if highlights and not vim.tbl_contains(disable_indent, ctx.match) then
-            vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-        end
-    end,
+require("tree-sitter-manager").setup({
+    ensure_installed = {
+        "c", "lua", "vim", "vimdoc", "query", "javascript", "typescript",
+        "awk", "bash", "comment", "diff", "go", "hcl", "json", "proto",
+        "dockerfile", "yaml", "python", "ocaml", "markdown",
+    },
+    auto_install = true, -- install a parser the first time a filetype is opened (replaces the old FileType install loop)
+    highlight = true,    -- auto vim.treesitter.start() on FileType (replaces the old manual pcall(vim.treesitter.start))
 })
+
+-- Old nvim-treesitter `ignore` list — no longer wired up (tree-sitter-manager no-ops on
+-- filetypes without a parser def). Kept for reference / as ready-made candidates for
+-- `nohighlight` or `noauto_install` above if a filetype ever misbehaves:
+-- "oil", "oil_preview", "mason_backdrop", "mason", "TelescopePrompt",
+-- "TelescopeResults", "blink-cmp-menu", "blink-cmp-documentation",
+-- "lazy_backdrop", "lazy", "qf", "man", "checkhealth", "sh"
 
 
 
