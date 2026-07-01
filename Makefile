@@ -1,12 +1,12 @@
 SHELL=/bin/bash
 .ONESHELL:
 
-dotfiles:       gitconfig zshrc tmux_conf vimrc neovim terminal_theme k9s_theme zellij default_c_formatting wezterm bin gh_config ghostty direnv
+dotfiles:       gitconfig zshrc tmux_conf vimrc neovim terminal_theme k9s_theme zellij default_c_formatting bin gh_config ghostty direnv
 dotfiles_linux: gitconfig zshrc tmux_conf vimrc neovim k9s_theme_linux zellij default_c_formatting bin gh_config direnv
 
 bin:
-	@mkdir ~/bin 2>&- || true
-	@cp -rv bin/ ~/bin
+	@mkdir -p ~/bin
+	@cp -rv bin/. ~/bin
 
 gh_config:
 	@gh config set editor nvim
@@ -18,35 +18,31 @@ delta_theme:
 gitconfig:
 	@cp -v dotfiles/.gitconfig-github ~
 	@cp -v dotfiles/.gitconfig-gitlab ~
-	@mv -v ~/.gitconfig ~/.gitconfig.bak
-	@cp -v dotfiles/.gitconfig ~
 	@cp -v dotfiles/.gitignore_global ~
-	@nvim -O ~/.gitconfig ~/.gitconfig.bak
-	@rm ~/.gitconfig.bak
+	@[ -f ~/.gitconfig ] && mv -v ~/.gitconfig ~/.gitconfig.bak || true
+	@cp -v dotfiles/.gitconfig ~
+	@[ -f ~/.gitconfig.bak ] && nvim -O ~/.gitconfig ~/.gitconfig.bak || true
+	@[ -f ~/.gitconfig.bak ] && rm ~/.gitconfig.bak || true
 
 only_zshrc:
 	@cp -v dotfiles/.zshrc ~
 
 starship:
-	@mkdir ~/.config 2>&- || true
+	@mkdir -p ~/.config
 	@cp -v dotfiles/starship.toml ~/.config/starship.toml
 
-wezterm:
-	@cp -v wezterm/wezterm.lua ~/.wezterm.lua
-
-
-zshrc: gitconfig bat_theme zsh_syntax_highlighting glamor_theme starship
-	@mkdir ~/.zsh/user 2>&- || true
+zshrc: bat_theme zsh_syntax_highlighting glamor_theme starship
+	@mkdir -p ~/.zsh/user
 	@cp -v dotfiles/.zshrc ~
 	# NOTE: this might not be needed anymore
-	# @$(brew --prefix)/opt/fzf/install
+	# @$$(brew --prefix)/opt/fzf/install
 
 tmux_conf:
 	@cp -v dotfiles/.tmux.conf ~
 
 tmux_layouts: bin
 	@cp -v tmux/layouts.sh ~/bin/
-	@mkdir ~/.tmux-layouts 2>&- || true
+	@mkdir -p ~/.tmux-layouts
 	@cp -v tmux/layouts/* ~/.tmux-layouts/
 
 vimrc: vim_theme
@@ -56,7 +52,7 @@ default_c_formatting:
 	@curl -fsSL https://raw.githubusercontent.com/torvalds/linux/master/.clang-format -o ~/.clang-format
 
 neovim:
-	@test -d ~/.config/nvim && rm -rf ~/.config/nvim
+	@rm -rf ~/.config/nvim
 	@mkdir -p ~/.config/nvim
 	@cp -vr neovim/* ~/.config/nvim/
 
@@ -67,7 +63,7 @@ zellij:
 	@cp -vr dotfiles/zellij-layouts/* ~/.config/zellij/layouts
 
 macOS_keyfix:
-	@./vscode/macos-keyfix.sh
+	@./scripts/macos-keyfix.sh
 
 terminal_theme:
 	@curl -fsSL https://raw.githubusercontent.com/catppuccin/iterm/main/colors/catppuccin-mocha.itermcolors -o ~/Desktop/catppuccin-mocha.itermcolors
@@ -82,12 +78,12 @@ bat_theme:
 k9s_theme_linux:
 	@git clone https://github.com/catppuccin/k9s.git ~/.config/k9s/skins/catppuccin --depth 1
 	@cp -v ~/.config/k9s/skins/catppuccin/dist/catppuccin-mocha-transparent.yaml ~/.config/k9s/skins/catppuccin.yaml
-	@yq -i '.k9s.ui.skin = "catppuccin"' ~/.config/k9s/config.yaml
 	@rm -rf ~/.config/k9s/skins/catppuccin
+	@mkdir -p ~/.config/k9s
 	@cat <<EOF >~/.config/k9s/config.yaml
 	k9s:
 	  ui:
-	    skin: catppuccin-mocha
+	    skin: catppuccin
 	EOF
 
 k9s_theme:
@@ -103,16 +99,16 @@ glamor_theme:
 	@curl -L https://raw.githubusercontent.com/catppuccin/glamour/refs/heads/main/themes/catppuccin-mocha.json -o ~/.config/glamour/catppuccin/mocha.json
 
 vim_theme:
-	@mkdir ~/.vim 2>&- || true
+	@mkdir -p ~/.vim
 	@git clone https://github.com/catppuccin/vim.git
 	@cp -rv vim/colors ~/.vim
 	@rm -rf vim
 
 zsh_plugin_dir:
-	@mkdir ~/.zsh 2>&- || true
+	@mkdir -p ~/.zsh
 
 zsh_user_config_dir: zsh_plugin_dir
-	@mkdir ~/.zsh/user 2>&- || true
+	@mkdir -p ~/.zsh/user
 
 zsh_syntax_highlighting: zsh_plugin_dir
 	@git clone https://github.com/zsh-users/zsh-syntax-highlighting.git
@@ -121,7 +117,7 @@ zsh_syntax_highlighting: zsh_plugin_dir
 	@rm -rf zsh-syntax-highlighting
 
 	@git clone https://github.com/catppuccin/zsh-syntax-highlighting.git
-	@mkdir ~/.zsh/catppuccin 2>&- || true
+	@mkdir -p ~/.zsh/catppuccin
 	@cp -v zsh-syntax-highlighting/themes/catppuccin_mocha-zsh-syntax-highlighting.zsh ~/.zsh/catppuccin
 	@rm -rf zsh-syntax-highlighting
 
@@ -135,19 +131,23 @@ install_mac_dev_tools:
 	@xcode-select --install
 
 setup_gpg:
-	@mkdir ~/.gnupg
-	@echo "pinentry-program $(which pinentry-mac)" >> ~/.gnupg/gpg-agent.conf
-	@killall gpg-agent
+	@mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+	@echo "pinentry-program $$(which pinentry-mac)" >> ~/.gnupg/gpg-agent.conf
+	@killall gpg-agent || true
 
 # might be needed for zoxide
 # https://github.com/ajeetdsouza/zoxide
-# TODO: this doesn't work when the shell is bash (above)
 rebuild_zsh_completion_cache:
-	@rm ~/.zcompdump*; compinit
+	@rm -f ~/.zcompdump*
+	@zsh -ic 'autoload -Uz compinit && compinit'
 
 ghostty:
-	@[[ "$$(uname)" == "Darwin" ]] && cp -v dotfiles/ghostty ~/Library/Application\ Support/com.mitchellh.ghostty/config
-	@[[ "$$(uname)" == "Linux" ]] && cp -v dotfiles/ghostty ~/.config/ghostty/config
+	@case "$$(uname)" in \
+		Darwin) mkdir -p ~/Library/Application\ Support/com.mitchellh.ghostty; \
+			cp -v dotfiles/ghostty ~/Library/Application\ Support/com.mitchellh.ghostty/config ;; \
+		Linux) mkdir -p ~/.config/ghostty; \
+			cp -v dotfiles/ghostty ~/.config/ghostty/config ;; \
+	esac
 
 ghostty_linux_setup:
 	@[[ "$$(uname)" == "Linux" ]] && { \
@@ -165,7 +165,7 @@ clean:
 	@rm -rf zsh-syntax-highlighting
 
 
-.PHONY: dotfiles gitconfig zshrc tmuxconf vimrc neovim macOS_keyfix bat_theme clean zsh_plugin_dir
+.PHONY: dotfiles dotfiles_linux gitconfig zshrc tmux_conf tmux_layouts vimrc neovim macOS_keyfix bat_theme clean zsh_plugin_dir
 .PHONY:	zsh_syntax_highlighting setup_mac setup_wsl terminal_theme install_mac_dev_tools rebuild_zsh_completion_cache
 .PHONY:	k9s_theme vim_theme zsh_user_config_dir setup_gpg zellij only_zshrc k9s_theme_linux default_c_formatting
-.PHONY:	starship wezterm bin delta_theme gh_config ghostty direnv
+.PHONY:	starship bin delta_theme gh_config ghostty ghostty_linux_setup glamor_theme direnv
