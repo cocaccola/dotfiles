@@ -18,16 +18,19 @@ setopt autocd
 setopt globdots
 
 # History
-export HISTFILE=~/.zsh_history
-export HISTFILESIZE=1000000000
-export HISTSIZE=1000000000
-export SAVEHIST=1000000000
+HISTFILE=~/.zsh_history
+# HISTFILESIZE is a bash-only variable and has no effect in zsh; HISTSIZE and
+# SAVEHIST are the zsh equivalents. (kept commented for reference)
+# HISTFILESIZE=1000000000
+HISTSIZE=1000000000
+SAVEHIST=1000000000
 setopt extendedhistory
 setopt incappendhistorytime
 setopt histfindnodups
 setopt histignorealldups
-setopt histexpiredupsfirst
-setopt histignoredups
+# histignorealldups already removes older duplicates, making these redundant:
+# setopt histexpiredupsfirst
+# setopt histignoredups
 setopt histreduceblanks
 # do not enable these
 # see: https://zsh.sourceforge.io/Doc/Release/Options.html#History
@@ -48,6 +51,8 @@ export MANPAGER='nvim +Man!'
 
 
 # Path addons
+# keep PATH entries unique so repeated prepends (e.g. volta below) don't stack up
+typeset -U path PATH
 if [[ -d $HOME/go/bin ]]; then
     export PATH=$PATH:$HOME/go/bin
 fi
@@ -110,8 +115,11 @@ setopt autopushd pushdminus pushdsilent pushdtohome pushdignoredups
 alias d='dirs -v'
 for index ({1..9}) alias "$index"="cd -${index}"; unset index
 
+# cache `uname` once and reuse it for the OS checks below (saves a few forks)
+os=$(uname)
+
 # homebrew on macOS arm64
-if [[ $(uname) == "Darwin" ]] && [[ $(uname -m) == "arm64" ]]; then
+if [[ $os == "Darwin" ]] && [[ $(uname -m) == "arm64" ]]; then
     eval "$(/opt/homebrew/bin/brew shellenv)"
 fi
 # homebrew on Linux x86_64
@@ -137,27 +145,39 @@ export GLAMOUR_STYLE=~/.config/glamour/catppuccin/mocha.json
 # chmod -R go-w "$(brew --prefix)/share"
 
 if type brew &>/dev/null; then
-  export FPATH="$(brew --prefix)/share/zsh/site-functions:${FPATH}"
+  # brew shellenv (run above) already exports HOMEBREW_PREFIX; fall back to the
+  # (slower) subshell only if it isn't set
+  export FPATH="${HOMEBREW_PREFIX:-$(brew --prefix)}/share/zsh/site-functions:${FPATH}"
 fi
 
 
 zmodload zsh/complist
-autoload -Uz compinit promptinit
+autoload -Uz compinit
 
-# NOTE: this only works on macOS/BSD systems
-# `stat` call will need to modified for Linux
-# See: https://www.man7.org/linux/man-pages/man1/stat.1.html
-
-# This compares the day of year (001..366) to the modtime on the zcompdump file.
-# If the days are not the same we will rebuild the cache. This means the cache will be rebuilt once per day.
-# In the case that the zcompdump file does not exist, it will be created.
-if [[ "$(date +%j)" != "$(stat -f %Sm -t %j ~/.zcompdump 2>&-)" ]]; then
-    compinit
-else
+# Rebuild the completion dump at most once a day, otherwise load the cached one.
+# The glob qualifier (N.mh-24) matches ~/.zcompdump only when it exists AND was
+# modified less than 24h ago. This is pure zsh, so it works on both macOS and
+# Linux with no stat/date forks, and it still rebuilds when the dump is missing
+# or stale.
+zcompdump_fresh=(~/.zcompdump(N.mh-24))
+if (( $#zcompdump_fresh )); then
     compinit -C
+else
+    compinit
 fi
+unset zcompdump_fresh
 
-promptinit
+# Previous approach (macOS/BSD `stat` only — forced a full rebuild every startup
+# on Linux, kept for reference):
+# if [[ "$(date +%j)" != "$(stat -f %Sm -t %j ~/.zcompdump 2>&-)" ]]; then
+#     compinit
+# else
+#     compinit -C
+# fi
+
+# promptinit disabled — starship (initialized at the bottom of this file) owns
+# the prompt, so the zsh prompt system isn't needed:
+# autoload -Uz promptinit && promptinit
 
 # enable auto rehash
 # this may have a performance penalty
@@ -249,12 +269,12 @@ unsetopt completealiases
 # Aliases
 
 # if we are on macOS create aliases for compatibility with linux configs on wayland
-if [[ $(uname) == "Darwin" ]]; then
+if [[ $os == "Darwin" ]]; then
     alias wl-copy='pbcopy'
     alias wl-paste='pbpaste'
 fi
 
-case $(uname) in
+case $os in
 Darwin) alias copy='pbcopy' ;;
 Linux)  alias copy='wl-copy -n' ;;
 esac
@@ -324,7 +344,7 @@ alias gstp='git stash pop'
 alias gmc='nvim $(git diff --name-only --diff-filter=U --relative)'
 alias gubp='gub && gp'
 alias branch='git branch --show-current'
-alias repo='basename -s .git $(git config --get remote.origin.url)'
+alias repo='basename -s .git "$(git remote get-url origin 2>/dev/null)"'
 
 alias ghwr='gh workflow run'
 alias ghwrc='gh workflow run -r $(git branch --show-current)'
@@ -391,7 +411,8 @@ fi
 
 # GPG agent
 # https://www.gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html
-export GPG_TTY=$(tty)
+# $TTY is set by zsh, so this avoids forking tty(1)
+export GPG_TTY=$TTY
 
 
 # https://github.com/junegunn/fzf/releases/tag/0.48.0
@@ -420,6 +441,14 @@ eval "$(fzf --zsh)"
 
 export BAT_THEME="Catppuccin Mocha"
 
+# fzf's execute bindings run a *non-interactive* shell, so aliases/functions
+# from this file aren't available — pick a real clipboard binary by OS
+if [[ $os == "Darwin" ]]; then
+    clipboard_cmd="pbcopy"
+else
+    clipboard_cmd="wl-copy"
+fi
+
 export FZF_DEFAULT_OPTS="
 -m
 --height 80%
@@ -431,7 +460,7 @@ export FZF_DEFAULT_OPTS="
 --marker='⚑'
 --bind '?:toggle-preview'
 --bind 'ctrl-a:select-all'
---bind 'ctrl-y:execute-silent(echo {+} | wl-copy)'
+--bind 'ctrl-y:execute-silent(echo {+} | $clipboard_cmd)'
 --bind 'ctrl-e:execute(echo {+} | xargs -o nvim)'
 --bind 'ctrl-v:execute(nvim {+})'
 --bind 'ctrl-alt-k:preview-page-up'
@@ -478,7 +507,7 @@ function tns () {
 
     if [[ -z "$1" ]]; then
         echo "you need a session name" >&2
-        return
+        return 1
     fi
 
     tmux new-session -d -s "$1" "$HOME/bin/layouts.sh tns"
@@ -487,12 +516,18 @@ function tns () {
 
 function tks () {
     # tks - tmux kill session
+    local selected_session
     selected_session=$(\
         tmux list-sessions -F '#{session_attached} #S' \
             | awk '{ if($1 == 0) print $2 }' \
             | gum filter --limit=1 --indicator=">")
 
-    tmux kill-session -t $selected_session
+    if [ -z "$selected_session" ]; then
+        echo "nothing selected" >&2
+        return 1
+    fi
+
+    tmux kill-session -t "$selected_session"
 }
 
 
@@ -511,36 +546,38 @@ function _primary_branch () {
 
 function _change_to_bare () {
     if [ ! -d .bare ]; then
-        cd $(git worktree list | awk '/\(bare\)/ { sub(/\.bare/, "", $1); print $1}')
+        local bare_dir
+        bare_dir=$(git worktree list 2>/dev/null | awk '/\(bare\)/ { sub(/\.bare/, "", $1); print $1}')
+        # guard: an empty result would make `cd` jump to $HOME
+        if [ -z "$bare_dir" ]; then
+            echo "not inside a bare-repo worktree" >&2
+            return 1
+        fi
+        cd "$bare_dir"
     fi
 }
 
 # Functions
 function zj () {
-    local current_dir=$(pwd)
-    cd
-    zellij -l welcome
-    cd $current_dir
+    # run zellij's welcome layout from $HOME without changing the caller's cwd
+    ( cd && zellij -l welcome )
 }
 
 function v () {
-    if [ -z "$@" ]; then
+    # no args: edit the current directory
+    if (( $# == 0 )); then
         nvim .
         return
     fi
 
-    local current_dir=$(pwd)
-
-    if [ -d "$@" ]; then
-        cd "$@"
-        nvim .
-        cd "$current_dir"
+    # a directory: open nvim rooted in it (subshell restores cwd on exit)
+    if [ -d "$1" ]; then
+        ( cd "$1" && nvim . )
         return
     fi
 
-    cd "$(dirname "$@")"
-    nvim "$(basename "$@")"
-    cd "$current_dir"
+    # a file: open it with nvim rooted in its directory
+    ( cd "$(dirname "$1")" && nvim "$(basename "$1")" )
 }
 
 function dev () {
@@ -551,7 +588,12 @@ function dev () {
         fd -t d -d 1 -H -x echo {/} \; . ~/Development \
         | gum filter --limit=1 --indicator=">")
 
-    cd ~/Development/$selected
+    if [ -z "$selected" ]; then
+        echo "nothing selected" >&2
+        return 1
+    fi
+
+    cd ~/Development/"$selected"
     gws
 }
 
@@ -575,6 +617,14 @@ function pyenv () {
     # this function is a wrapper for pyenv that lazy loads pyenv
     export PYENV_ROOT="$HOME/.pyenv"
     export PATH="$PYENV_ROOT/bin:$PATH"
+
+    # guard against infinite recursion if pyenv isn't actually installed
+    # ($+commands bypasses this function; also check the pyenv-installer path)
+    if [[ ! -x $PYENV_ROOT/bin/pyenv ]] && (( ! ${+commands[pyenv]} )); then
+        echo "pyenv is not installed" >&2
+        return 1
+    fi
+
     eval "$(command pyenv init - zsh)"
 
     pyenv "$@"
@@ -582,18 +632,22 @@ function pyenv () {
 
 function _gwclean () {
     # _gwclean - delete worktrees and branches
-    # remove worktrees over a month old and a half
+    # remove worktrees over a month and a half old
     # remove branches with no commits in over 6 months
 
-    dry_run=""
+    local dry_run=""
     if [[ -n "$1" ]]; then
         dry_run="true"
     fi
 
-    git worktree list --porcelain | awk -v dry_run="$dry_run" '
+    # cross-platform command to print a file's mtime as a unix timestamp
+    local stat_cmd="stat -c %Y"
+    [[ $os == "Darwin" ]] && stat_cmd="stat -f %m"
+
+    git worktree list --porcelain | awk -v dry_run="$dry_run" -v stat_cmd="$stat_cmd" '
     function is_excluded(worktree_path) {
         n = split(worktree_path, parts, "/")
-        if (parts[n] ~ /(\.bare|main|master)/) {
+        if (parts[n] ~ /^(\.bare|main|master)$/) {
             return 1
         }
         return 0
@@ -606,8 +660,9 @@ function _gwclean () {
     }
 
     /worktree/ {
-        "stat -f %m "$2 | getline mtime
-        if(now-mtime >= (days*ndays) && is_excluded($2) == 0) {
+        (stat_cmd " " $2) | getline mtime
+        close(stat_cmd " " $2)
+        if(now-mtime >= (day*ndays) && is_excluded($2) == 0) {
             if(dry_run) {
                 print "would run: git worktree remove "$2
             } else {
@@ -616,16 +671,16 @@ function _gwclean () {
         }
     }'
 
-    day=86400
-    month=$((31*$day))
-    some_time_ago=$(($(date +%s) - 6*month))
+    local day=86400
+    local month=$((31*day))
+    local some_time_ago=$(($(date +%s) - 6*month))
 
     git for-each-ref \
         --sort=committerdate \
         --format="%(refname:short) %(committerdate:unix)" \
         refs/heads \
     | while read -r branch date; do
-        if [[ $date < $some_time_ago && ("$branch" != "main" || "$branch" != "master" ) ]]; then
+        if (( date < some_time_ago )) && [[ "$branch" != "main" && "$branch" != "master" ]]; then
             [[ -n "$dry_run" ]] && echo "would run: git branch -D $branch"
             [[ -z "$dry_run" ]] && git branch -D "$branch"
         fi
@@ -644,12 +699,16 @@ function gcln () {
     # gcln - clone a bare repo and setup main branch with git worktrees
     # based on ideas from https://morgan.cugerone.com/blog/workarounds-to-git-worktree-using-bare-repository-and-cannot-fetch-remote-branches/
 
+    if [ -z "$1" ]; then
+        echo "usage: gcln <repo-url>" >&2
+        return 1
+    fi
+
     local repo_dir=${${1##*/}%.git}
 
-    mkdir $repo_dir
-    cd $repo_dir
+    mkdir "$repo_dir" && cd "$repo_dir" || return 1
 
-    git clone --bare $1 .bare
+    git clone --bare "$1" .bare
     echo "gitdir: ./.bare" > .git
 
     # set the remote origin fetch so we can fetch remote branches
@@ -662,8 +721,8 @@ function gcln () {
     local branch_name
     _primary_branch branch_name
 
-    git worktree add $branch_name
-    git branch --set-upstream-to=origin/$branch_name $branch_name
+    git worktree add "$branch_name"
+    git branch --set-upstream-to=origin/"$branch_name" "$branch_name"
 
     cd ..
 }
@@ -679,22 +738,22 @@ function gwco () {
 
     if [ -z "$_branch" ]; then
         echo "nothing selected" >&2
-        return
+        return 1
     fi
 
     local branch=$_branch
-    if echo $_branch | grep -q 'remotes/origin'; then
+    if [[ $_branch == *remotes/origin/* ]]; then
         branch=${_branch#remotes/origin/}
     fi
 
-    if [ -d $branch ]; then
+    if [ -d "$branch" ]; then
         echo "branch is already checked out" >&2
-        return
+        return 1
     fi
 
-    git worktree add $branch $branch
-    git branch --set-upstream-to=origin/$branch $branch
-    cd $branch
+    git worktree add "$branch" "$branch"
+    git branch --set-upstream-to=origin/"$branch" "$branch"
+    cd "$branch"
 }
 
 function gdm () {
@@ -709,11 +768,12 @@ function gwr () {
     # gwr - git worktree remove
     local worktrees
     local selected
+    local wt_path
 
     _change_to_bare
 
     if [ -n "$1" ]; then
-        git worktree remove $1
+        git worktree remove "$1"
         return
     fi
 
@@ -722,29 +782,29 @@ function gwr () {
 
     if [ -z "$worktrees" ]; then
         echo "no worktrees to remove" >&2
-        return
+        return 1
     fi
 
     selected=$(echo $worktrees | gum filter --limit=1 --indicator=">")
 
     if [ -z "$selected" ]; then
         echo "nothing selected" >&2
-        return
+        return 1
     fi
 
     # fetch path of selected worktree
     wt_path=$(\
         git worktree list \
-            | awk -v selected=$selected '$NF ~ selected { print $1; exit }')
+            | awk -v selected="$selected" '$NF ~ selected { print $1; exit }')
 
-    if [ ! -d $wt_path ]; then
+    if [ ! -d "$wt_path" ]; then
         # this shouldn't happen
         echo "the directory does not exist" >&2
-        return
+        return 1
     fi
 
-    git worktree remove $wt_path
-    git branch -D $selected
+    git worktree remove "$wt_path"
+    git branch -D "$selected"
 }
 
 function gcob () {
@@ -770,11 +830,11 @@ function gnub () {
 function gws () {
     # gws - git worktree switch
     local selected
+    local selected_dir
 
     # determine if we are in a repo with worktrees
-    git worktree list &> /dev/null
-    if [[ $? != 0 ]]; then
-        return
+    if ! git worktree list &> /dev/null; then
+        return 1
     fi
 
     selected=$(git worktree list \
@@ -793,7 +853,7 @@ function gws () {
 
     if [ -z "$selected" ]; then
         echo "nothing selected" >&2
-        return
+        return 1
     fi
 
     if [[ "$selected" =~ 'detached @' ]]; then
@@ -804,7 +864,7 @@ function gws () {
             | awk -v selected=$selected '{ s = "\\["selected"\\]"; if ($NF ~ s) print $1 }')
     fi
 
-    cd $selected_dir
+    cd "$selected_dir"
 }
 
 function gfo () {
@@ -818,16 +878,15 @@ function gfo () {
     local branch_name
     _primary_branch branch_name
 
-    cd $branch_name
-    git diff HEAD --quiet --exit-code
-    if [ $? -ne 0 ]; then
+    cd "$branch_name"
+    if ! git diff HEAD --quiet --exit-code; then
         echo "!!!! Stashing Changes on $branch_name !!!!"
         git stash -m "stashed on $branch_name"
     fi
 
     git merge origin/$branch_name
 
-    cd $current_dir
+    cd "$current_dir"
 }
 
 function gub () {
@@ -841,7 +900,7 @@ function gub () {
 function grm () {
     # grm - Git Rebase current branch from Main/Master
     local current=$(git branch --show-current)
-    gmp
+    gfo
 
     local branch_name
     _primary_branch branch_name
@@ -879,21 +938,23 @@ function glar () {
 function gacp () {
     # gacp - git add / commit / push
     if [ -z "$1" ]; then
-        echo "commit message needed"
-        return
+        echo "commit message needed" >&2
+        return 1
     fi
-    git add -A
-    git commit -am "$1"
+    # git add -A already stages everything, so plain `commit -m` is enough;
+    # && chaining stops the sequence if a step fails
+    git add -A &&
+    git commit -m "$1" &&
     git push
 }
 
 function gacpr () {
     # gacpr - git add / commit / push / create pr
     if [ -z "$1" ]; then
-        echo "commit message needed"
-        return
+        echo "commit message needed" >&2
+        return 1
     fi
-    gacp "$1"
+    gacp "$1" &&
     gh pr create --draft --title "$1"
 }
 
@@ -902,7 +963,7 @@ function rdy () {
     # for now we are going to be super lazy and just use a single set of reviwers
     if [ -z "$DEFAULT_REVIEWERS" ]; then
         echo "DEFAULT_REVIEWERS is not set in the env" >&2
-        return
+        return 1
     fi
 
     gh pr ready
@@ -925,11 +986,11 @@ function ghdam () {
 function woof () {
     # woof - wonderful one off
     if [ -z "$1" ]; then
-        echo "commit message needed"
-        return
+        echo "commit message needed" >&2
+        return 1
     fi
-    gacpr "$1"
-    rdy
+    gacpr "$1" &&
+    rdy &&
     gham
 }
 
@@ -966,7 +1027,10 @@ function asn () {
 }
 
 function moo () {
-    cowsay Moooooooooo | lolcat
+    # only run if both tools exist so machines without them don't error on startup
+    if (( ${+commands[cowsay]} && ${+commands[lolcat]} )); then
+        cowsay Moooooooooo | lolcat
+    fi
 }
 
 #### User supplied zshrc config ####
